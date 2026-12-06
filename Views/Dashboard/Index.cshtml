@@ -1,81 +1,573 @@
 @model List<VritraGcsWeb.Models.TelemetryPacket>
 @{
-    ViewData["Title"] = "Flight dashboard";
-    var alarms = ViewBag.Alarms as List<VritraGcsWeb.Models.AlarmEvent> ?? new();
+    ViewData["Title"] = "VRITRA GCS Cockpit";
 }
 
-<div class="panel" style="display:flex; justify-content:space-between; align-items:center;">
-    <div>
-        <div>SESSION: <strong>@ViewData["OperatorSession"]</strong> | TEAM: 2026-INSPACe-CAN-7USAT-025</div>
-        <div style="color:#9a9aa2; margin-top:4px;">
-            Packets: <strong>@ViewBag.TotalPackets</strong> |
-            Apogee: <strong>@ViewBag.MaxAltitude m</strong> |
-            Min Bus V: <strong>@ViewBag.MinBusV V</strong> |
-            Avg RSSI: <strong>@ViewBag.AvgRssi dBm</strong>
+<style>
+    .subbar { background: #000000; border-bottom: 1px solid #222226; padding: 6px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .view-tabs { display: flex; gap: 4px; }
+    .vtab { background: transparent; color: #5f5f68; border: none; border-bottom: 2px solid transparent; padding: 7px 16px; cursor: pointer; font-family: inherit; font-size: 12px; letter-spacing: 1px; }
+    .vtab:hover { color: #9a9aa2; }
+    .vtab.active { color: #ffffff; border-bottom: 2px solid #ffffff; }
+    .view-pane { display: none; padding: 12px 16px; }
+    .view-pane.active { display: block; }
+    .flight-cols { display: grid; grid-template-columns: 26fr 42fr 32fr; gap: 10px; margin-bottom: 10px; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .tile-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .tile-grid-6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+    .tile { background: #0a0a0a; border: 1px solid #222226; border-left: 2px solid #222226; padding: 7px 9px; }
+    .tile-lbl { color: #5f5f68; font-size: 10px; letter-spacing: 1px; }
+    .tile-row { display: flex; align-items: baseline; gap: 5px; margin-top: 2px; }
+    .tile-val { font-size: 16px; color: #ffffff; }
+    .tile-unit { color: #5f5f68; font-size: 10px; }
+    .health-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; }
+    .h-item { display: flex; justify-content: space-between; font-size: 11px; }
+    .stepper { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center; }
+    .step { border: 1px solid #222226; padding: 6px; font-size: 11px; color: #3f3f47; }
+    .step.done { color: #9a9aa2; border-color: #3a3a3f; }
+    .step.active { color: #ffffff; border-color: #ffffff; background: #121214; font-weight: bold; }
+    .drawer { background: #0a0a0a; border-top: 2px solid #00d2ff; border-bottom: 1px solid #222226; padding: 10px 16px; }
+    .slider-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+    .sbox { background: #121214; border: 1px solid #222226; padding: 6px 10px; }
+    .sbox label { display: flex; justify-content: space-between; color: #9a9aa2; font-size: 11px; margin-bottom: 3px; }
+    .sbox input[type=range] { width: 100%; accent-color: #00d2ff; }
+    .alarm-bar { background: #1a0606; border-top: 1px solid #ff3b30; border-bottom: 1px solid #ff3b30; color: #ff3b30; padding: 6px 16px; font-weight: bold; display: none; }
+</style>
+
+<!-- Master Alarm Banner -->
+<div id="masterAlarm" class="alarm-bar"></div>
+
+<!-- View Tabs + Simulator Quick Controls -->
+<div class="subbar">
+    <div class="view-tabs">
+        <button class="vtab active" onclick="switchView('flight', this)">Flight</button>
+        <button class="vtab" onclick="switchView('science', this)">Science</button>
+        <button class="vtab" onclick="switchView('engineering', this)">Engineering</button>
+        <button class="vtab" onclick="switchView('analysis', this)">Analysis</button>
+        <button class="vtab" onclick="switchView('recovery', this)">Recovery</button>
+        <button class="vtab" onclick="switchView('console', this)">Console</button>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button class="btn btn-accent" onclick="sendSim('toggleRun')" id="btnRun">Stop Sim</button>
+        <button class="btn" onclick="sendSim('setMode', {manualMode: false})">Auto Profile</button>
+        <button class="btn btn-danger" onclick="sendSim('toggleFault')" id="btnFault">Bus Short (9.25V)</button>
+        <button class="btn" onclick="sendSim('toggleDropout')" id="btnDrop">Disconnect GNSS</button>
+        <button class="btn" onclick="sendSim('reset')">Reset</button>
+        <button class="btn" onclick="toggleDrawer()" id="btnDrawer">Hide Drawer</button>
+        <a asp-action="DownloadCsv" class="btn">Open CSV</a>
+    </div>
+</div>
+
+<!-- =====================================================================
+     VIEW 1: FLIGHT (Exact 3-Column Layout + Bottom Ground Track)
+     ===================================================================== -->
+<div id="view-flight" class="view-pane active">
+    <div class="flight-cols">
+        <!-- Left Column: Subsystem Health + Primary Flight + Power -->
+        <div class="stack">
+            <div class="panel">
+                <div class="panel-title">Subsystem Health</div>
+                <div class="health-grid">
+                    <div class="h-item"><span>● Flight Core</span><span id="hCore" class="badge-ok">OK</span></div>
+                    <div class="h-item"><span>● Inertial</span><span id="hImu" class="badge-ok">OK</span></div>
+                    <div class="h-item"><span>● Navigation</span><span id="hGnss" class="badge-ok">OK</span></div>
+                    <div class="h-item"><span>● Power</span><span id="hPwr" class="badge-ok">OK</span></div>
+                    <div class="h-item"><span>● Radio Link</span><span id="hRf" class="badge-ok">OK</span></div>
+                    <div class="h-item"><span>● Mechanisms</span><span class="badge-ok">OK</span></div>
+                    <div class="h-item"><span>● Environment</span><span class="badge-ok">OK</span></div>
+                    <div class="h-item"><span>● Spectral</span><span class="badge-ok">OK</span></div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-title">Primary Flight</div>
+                <div class="tile-grid-2">
+                    <div class="tile"><div class="tile-lbl">Altitude AGL</div><div class="tile-row"><span class="tile-val" id="vAlt">—</span><span class="tile-unit">m</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Pressure Alt</div><div class="tile-row"><span class="tile-val" id="vPAlt">—</span><span class="tile-unit">m</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Apogee</div><div class="tile-row"><span class="tile-val" id="vApogee">—</span><span class="tile-unit">m</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Air Density</div><div class="tile-row"><span class="tile-val" id="vRho">—</span><span class="tile-unit">kg/m³</span></div></div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-title">Power · 3S Li-Ion</div>
+                <div class="tile-grid-2">
+                    <div class="tile" id="tileBusV"><div class="tile-lbl">Bus Voltage</div><div class="tile-row"><span class="tile-val" id="vBusV">—</span><span class="tile-unit">V</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Dew Point</div><div class="tile-row"><span class="tile-val" id="vDew">—</span><span class="tile-unit">°C</span></div></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Column: 3D Attitude Model + Body Axes + Flight Sequence -->
+        <div class="stack">
+            <div class="panel" style="text-align:center;">
+                <div class="panel-title" style="text-align:left;">Attitude · Live IMU Pose</div>
+                <canvas id="cansat3d" width="440" height="270" style="width:100%; max-width:440px; background:#000000;"></canvas>
+            </div>
+
+            <div class="panel">
+                <div class="panel-title">Body Axes</div>
+                <div class="tile-grid-6">
+                    <div class="tile"><div class="tile-lbl">Roll</div><div class="tile-row"><span class="tile-val" id="vRoll">0.0</span><span class="tile-unit">°</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Pitch</div><div class="tile-row"><span class="tile-val" id="vPitch">0.0</span><span class="tile-unit">°</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Yaw</div><div class="tile-row"><span class="tile-val" id="vYaw">0.0</span><span class="tile-unit">°</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Spin</div><div class="tile-row"><span class="tile-val" id="vSpin">0.0</span><span class="tile-unit">°/s</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Temp</div><div class="tile-row"><span class="tile-val" id="vTemp">24.0</span><span class="tile-unit">°C</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Press</div><div class="tile-row"><span class="tile-val" id="vPres">101325</span><span class="tile-unit">Pa</span></div></div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-title">Flight Sequence</div>
+                <div class="stepper">
+                    <div class="step" id="st0">BOOT</div>
+                    <div class="step" id="st1">LAUNCH</div>
+                    <div class="step" id="st2">EJECT</div>
+                    <div class="step" id="st3">SEC_EJECT</div>
+                    <div class="step" id="st4">TOUCHDOWN</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Flight Instruments + Navigation + Downlink -->
+        <div class="stack">
+            <div class="panel">
+                <div class="panel-title">Flight Instruments</div>
+                <div style="display:flex; justify-content:space-around; gap:8px;">
+                    <div style="text-align:center;">
+                        <div style="color:#5f5f68; font-size:10px; margin-bottom:4px;">ATTITUDE</div>
+                        <canvas id="adiCanvas" width="150" height="150"></canvas>
+                    </div>
+                    <div style="text-align:center;">
+                        <div style="color:#5f5f68; font-size:10px; margin-bottom:4px;">HEADING</div>
+                        <canvas id="compassCanvas" width="150" height="150"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-title">Navigation</div>
+                <div class="tile-grid-2">
+                    <div class="tile"><div class="tile-lbl">Latitude</div><div class="tile-row"><span class="tile-val" style="font-size:13px;" id="vLat">—</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Longitude</div><div class="tile-row"><span class="tile-val" style="font-size:13px;" id="vLon">—</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Satellites</div><div class="tile-row"><span class="tile-val" id="vSats">—</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Range from Pad</div><div class="tile-row"><span class="tile-val" id="vRange">—</span><span class="tile-unit">m</span></div></div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-title">Downlink</div>
+                <div class="tile-grid-2">
+                    <div class="tile"><div class="tile-lbl">RSSI</div><div class="tile-row"><span class="tile-val" id="vRssi">—</span><span class="tile-unit">dBm</span></div></div>
+                    <div class="tile"><div class="tile-lbl">Link Margin</div><div class="tile-row"><span class="tile-val" id="vMargin">—</span><span class="tile-unit">dB</span></div></div>
+                </div>
+            </div>
         </div>
     </div>
-    <div style="display:flex; gap:8px;">
-        <form asp-action="SimulatePacket" method="post">
-            <button type="submit" class="btn">Inject Nominal Packet</button>
-        </form>
-        <form asp-action="SimulatePacket" method="post">
-            <input type="hidden" name="triggerLowVoltage" value="true" />
-            <button type="submit" class="btn btn-danger">Inject Undervoltage (9.25 V)</button>
-        </form>
-        <a asp-action="DownloadCsv" class="btn" style="text-decoration:none;">Download Flight CSV</a>
+
+    <!-- Bottom Ground Track -->
+    <div class="panel">
+        <div class="panel-title">Ground Track · Kushinagar Launch Site</div>
+        <canvas id="mapCanvas" width="1200" height="150" style="width:100%; height:150px; background:#050505;"></canvas>
     </div>
 </div>
 
-@if (alarms.Any())
-{
-    <div class="panel" style="border-left: 3px solid #ff3b30;">
-        <h3 style="margin-top:0; color:#ff3b30;">Recent Limit Alarms (C# Delegate Events)</h3>
+<!-- =====================================================================
+     VIEW 2: SCIENCE (AS7343 Spectral Bars + Altitude Profile)
+     ===================================================================== -->
+<div id="view-science" class="view-pane">
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+        <div class="panel">
+            <div class="panel-title">Spectral Irradiance · AS7343 12-Channel Wavelengths</div>
+            <canvas id="specCanvas" width="560" height="240" style="width:100%; background:#050505;"></canvas>
+        </div>
+        <div class="panel">
+            <div class="panel-title">Live Altitude & Pressure Profile</div>
+            <canvas id="altChart" width="560" height="240" style="width:100%; background:#050505;"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- =====================================================================
+     VIEW 3: ENGINEERING (Active Limits Table from C# Delegate Events)
+     ===================================================================== -->
+<div id="view-engineering" class="view-pane">
+    <div class="panel">
+        <div class="panel-title">Active Limits & C# Delegate Alarm Transitions</div>
         <table>
             <thead><tr><th>UTC</th><th>Parameter</th><th>Severity</th><th>Value</th><th>Message</th></tr></thead>
-            <tbody>
-                @foreach (var a in alarms)
-                {
-                    <tr>
-                        <td>@a.OccurredUtc.ToString("HH:mm:ss")</td>
-                        <td>@a.ParameterName</td>
-                        <td class="@(a.Severity.StartsWith("RED") ? "badge-red" : "badge-warn")">@a.Severity</td>
-                        <td>@a.MeasuredValue</td>
-                        <td>@a.Message</td>
-                    </tr>
-                }
-            </tbody>
+            <tbody id="alarmTableBody"></tbody>
         </table>
     </div>
+</div>
+
+<!-- =====================================================================
+     VIEW 4: ANALYSIS (EF Core Packet History & Statistics)
+     ===================================================================== -->
+<div id="view-analysis" class="view-pane">
+    <div class="panel">
+        <div class="panel-title">EF Core Telemetry Database (Latest 35 Packets)</div>
+        <table>
+            <thead>
+                <tr><th>PKT</th><th>TIME</th><th>STATE</th><th>ALT (m)</th><th>PRES (Pa)</th><th>TEMP</th><th>BUS V</th><th>AIR RHO</th><th>MARGIN</th><th>STATUS</th></tr>
+            </thead>
+            <tbody id="pktBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- =====================================================================
+     VIEW 5: RECOVERY (Coordinate Formats)
+     ===================================================================== -->
+<div id="view-recovery" class="view-pane">
+    <div class="panel" style="max-width:640px;">
+        <div class="panel-title">Last Known Fix · Recovery Guidance</div>
+        <p>Decimal Coordinates: <strong id="recDec">—</strong></p>
+        <p>Range from Launch Pad: <strong id="recRange">—</strong></p>
+        <p>Active GNSS Satellites: <strong id="recSats">—</strong></p>
+        <a asp-action="DownloadCsv" class="btn btn-accent">Download Graded Competition CSV</a>
+    </div>
+</div>
+
+<!-- =====================================================================
+     VIEW 6: CONSOLE (Live Packet Stream)
+     ===================================================================== -->
+<div id="view-console" class="view-pane">
+    <div class="panel">
+        <div class="panel-title">Packet Stream · Wire Contract Monitor</div>
+        <pre id="consoleLog" style="height:320px; overflow-y:auto; color:#9a9aa2; margin:0;"></pre>
+    </div>
+</div>
+
+<!-- =====================================================================
+     BOTTOM DRAWER: SIMULATION & STIMULUS BENCH (Interactive Sliders)
+     ===================================================================== -->
+<div class="drawer" id="studioDrawer">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span style="color:#00d2ff; font-weight:bold; letter-spacing:1.4px;">SIMULATION & STIMULUS BENCH · TELEMETRY CONTROL</span>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn" onclick="applyPreset(0, 0, 0, 0, 0, 12.2)">Level Pad (0°, 0°)</button>
+            <button class="btn" onclick="applyPreset(1, 420, 45, 0, 18, 11.6)">45° Bank Ascent</button>
+            <button class="btn" onclick="applyPreset(2, 680, 0, 45, 95, 11.1)">Pitch Up 45° Chute</button>
+            <button class="btn" onclick="applyPreset(3, 550, 180, 0, 120, 10.8)">Inverted Tumble</button>
+            <button class="btn" onclick="applyPreset(4, 0, 0, 0, 0, 10.3)">Touchdown (0m)</button>
+        </div>
+    </div>
+
+    <div class="slider-grid">
+        <div class="sbox"><label><span>Roll Angle</span><span id="lblRoll">0°</span></label><input type="range" id="slRoll" min="-180" max="180" value="0" oninput="onSlider()"></div>
+        <div class="sbox"><label><span>Pitch Angle</span><span id="lblPitch">0°</span></label><input type="range" id="slPitch" min="-90" max="90" value="0" oninput="onSlider()"></div>
+        <div class="sbox"><label><span>Yaw / Heading</span><span id="lblYaw">0°</span></label><input type="range" id="slYaw" min="0" max="360" value="0" oninput="onSlider()"></div>
+        <div class="sbox"><label><span>Altitude AGL</span><span id="lblAlt">0 m</span></label><input type="range" id="slAlt" min="0" max="1200" value="0" oninput="onSlider()"></div>
+        <div class="sbox"><label><span>Bus Voltage (3S)</span><span id="lblBusV">12.20 V</span></label><input type="range" id="slBusV" min="8.5" max="13.2" step="0.05" value="12.2" oninput="onSlider()"></div>
+        <div class="sbox"><label><span>Spin Rate</span><span id="lblSpin">0 °/s</span></label><input type="range" id="slSpin" min="0" max="360" value="0" oninput="onSlider()"></div>
+    </div>
+</div>
+
+<script>
+let curRoll = 0, curPitch = 0, curYaw = 0;
+let tgtRoll = 0, tgtPitch = 0, tgtYaw = 0;
+let debounceTimer = null;
+
+function switchView(name, btn) {
+    document.querySelectorAll('.view-pane').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.vtab').forEach(b => b.classList.remove('active'));
+    document.getElementById('view-' + name).classList.add('active');
+    btn.classList.add('active');
 }
 
-<div class="panel">
-    <h3 style="margin-top:0;">Live Telemetry Stream (Latest 25 Packets from EF Core)</h3>
-    <table>
-        <thead>
-            <tr>
-                <th>PKT</th><th>TIME (s)</th><th>STATE</th><th>ALT (m)</th>
-                <th>PRES (Pa)</th><th>TEMP (C)</th><th>BUS (V)</th>
-                <th>AIR RHO</th><th>MARGIN (dB)</th><th>RANGE (m)</th><th>STATUS</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var p in Model)
-            {
-                string css = p.AlarmStatus == "ALARM" ? "badge-red" : (p.AlarmStatus == "CAUTION" ? "badge-warn" : "badge-ok");
-                <tr>
-                    <td>#@p.Pkt</td>
-                    <td>@p.TimeS.ToString("F1")</td>
-                    <td>@p.FlightStateName</td>
-                    <td>@p.AltM.ToString("F2")</td>
-                    <td>@p.PresPa.ToString("F0")</td>
-                    <td>@p.TempC.ToString("F2")</td>
-                    <td>@p.BusV.ToString("F2")</td>
-                    <td>@p.AirDensity.ToString("F3")</td>
-                    <td>@p.LinkMarginDb.ToString("F1")</td>
-                    <td>@p.RangeFromPadM.ToString("F1")</td>
-                    <td class="@css">@p.AlarmStatus</td>
-                </tr>
+function toggleDrawer() {
+    const d = document.getElementById('studioDrawer');
+    const b = document.getElementById('btnDrawer');
+    const vis = d.style.display !== 'none';
+    d.style.display = vis ? 'none' : 'block';
+    b.innerText = vis ? 'Show Drawer' : 'Hide Drawer';
+}
+
+async function sendSim(action, extra = {}) {
+    await fetch('/Dashboard/ControlSim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...extra })
+    });
+    poll();
+}
+
+function onSlider() {
+    const roll = parseFloat(document.getElementById('slRoll').value);
+    const pitch = parseFloat(document.getElementById('slPitch').value);
+    const yaw = parseFloat(document.getElementById('slYaw').value);
+    const alt = parseFloat(document.getElementById('slAlt').value);
+    const busV = parseFloat(document.getElementById('slBusV').value);
+    const spin = parseFloat(document.getElementById('slSpin').value);
+
+    document.getElementById('lblRoll').innerText = roll + '°';
+    document.getElementById('lblPitch').innerText = pitch + '°';
+    document.getElementById('lblYaw').innerText = yaw + '°';
+    document.getElementById('lblAlt').innerText = alt + ' m';
+    document.getElementById('lblBusV').innerText = busV.toFixed(2) + ' V';
+    document.getElementById('lblSpin').innerText = spin + ' °/s';
+
+    tgtRoll = roll; tgtPitch = pitch; tgtYaw = yaw;
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+        sendSim('update', { roll, pitch, yaw, alt, busV, spin });
+    }, 60);
+}
+
+function applyPreset(state, alt, roll, pitch, spin, busV) {
+    document.getElementById('slAlt').value = alt;
+    document.getElementById('slRoll').value = roll;
+    document.getElementById('slPitch').value = pitch;
+    document.getElementById('slSpin').value = spin;
+    document.getElementById('slBusV').value = busV;
+    onSlider();
+    sendSim('update', { state, alt, roll, pitch, spin, busV });
+}
+
+function render3D() {
+    curRoll += (tgtRoll - curRoll) * 0.2;
+    curPitch += (tgtPitch - curPitch) * 0.2;
+    curYaw += (tgtYaw - curYaw) * 0.2;
+
+    const c = document.getElementById('cansat3d');
+    const ctx = c.getContext('2d');
+    const w = c.width, h = c.height, cx = w / 2, cy = h / 2;
+    ctx.clearRect(0, 0, w, h);
+
+    const r = 42, len = 115;
+    const cr = Math.cos(curRoll * Math.PI / 180), sr = Math.sin(curRoll * Math.PI / 180);
+    const cp = Math.cos(curPitch * Math.PI / 180), sp = Math.sin(curPitch * Math.PI / 180);
+    const cyw = Math.cos(curYaw * Math.PI / 180), syw = Math.sin(curYaw * Math.PI / 180);
+
+    function proj(x, y, z) {
+        let y1 = y * cr - z * sr, z1 = y * sr + z * cr;
+        let x2 = x * cp + z1 * sp, z2 = -x * sp + z1 * cp;
+        let x3 = x2 * cyw - y1 * syw, y3 = x2 * syw + y1 * cyw;
+        const f = 320 / (320 + y3);
+        return [cx + x3 * f, cy - z2 * f];
+    }
+
+    [-len, -len + 10, 8, 16, len - 12, len].forEach((z, idx) => {
+        ctx.beginPath();
+        ctx.strokeStyle = (idx === 1 || idx === 2) ? '#8872a0' : '#9a9aa2';
+        ctx.lineWidth = (idx === 0 || idx === 5) ? 1.6 : 1.0;
+        for (let i = 0; i <= 24; i++) {
+            const a = (i / 24) * Math.PI * 2;
+            const [px, py] = proj(r * Math.cos(a), r * Math.sin(a), z);
+            i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+    });
+
+    ctx.strokeStyle = '#6b5580';
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        const [x1, y1] = proj(r * Math.cos(a), r * Math.sin(a), -len + 10);
+        const [x2, y2] = proj(r * Math.cos(a), r * Math.sin(a), len - 12);
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+
+    const [bx, by] = proj(0, 0, len);
+    const [tx, ty] = proj(0, 0, len + 30);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(tx, ty, 3, 0, Math.PI * 2); ctx.fill();
+
+    requestAnimationFrame(render3D);
+}
+
+function drawADI(roll, pitch) {
+    const c = document.getElementById('adiCanvas');
+    const ctx = c.getContext('2d');
+    const w = c.width, h = c.height, cx = w / 2, cy = h / 2, r = 64;
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+    ctx.translate(cx, cy);
+    ctx.rotate(-roll * Math.PI / 180);
+    ctx.translate(0, pitch * 1.3);
+    ctx.fillStyle = '#1a1a1d'; ctx.fillRect(-140, -140, 280, 140);
+    ctx.fillStyle = '#000000'; ctx.fillRect(-140, 0, 280, 140);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-140, 0); ctx.lineTo(140, 0); ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = '#3a3a3f'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(cx - 22, cy); ctx.lineTo(cx - 7, cy);
+    ctx.moveTo(cx + 7, cy); ctx.lineTo(cx + 22, cy); ctx.stroke();
+}
+
+function drawCompass(yaw) {
+    const c = document.getElementById('compassCanvas');
+    const ctx = c.getContext('2d');
+    const w = c.width, h = c.height, cx = w / 2, cy = h / 2, r = 64;
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#3a3a3f'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-yaw * Math.PI / 180);
+    ctx.font = '10px Consolas'; ctx.textAlign = 'center';
+    [['N', 0, '#ffffff'], ['E', 90, '#9a9aa2'], ['S', 180, '#9a9aa2'], ['W', 270, '#9a9aa2']].forEach(([lbl, deg, col]) => {
+        const a = (deg - 90) * Math.PI / 180;
+        ctx.fillStyle = col;
+        ctx.fillText(lbl, (r - 13) * Math.cos(a), (r - 13) * Math.sin(a) + 3);
+    });
+    ctx.restore();
+    ctx.fillStyle = '#ffffff'; ctx.font = '12px Consolas'; ctx.textAlign = 'center';
+    ctx.fillText(yaw.toFixed(1).padStart(5, '0'), cx, cy + 4);
+}
+
+function drawSpectralAndCharts(history, alt) {
+    // AS7343 12-band wavelength bars
+    const sc = document.getElementById('specCanvas');
+    const sctx = sc.getContext('2d');
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    const colors = ['#7b2ff7','#5b3df5','#2f6bf0','#1f9be8','#26c281','#7ed321','#b8d117','#f5c518','#f59218','#e8502a','#c62828','#8b1a1a'];
+    const bands = ['405','425','450','475','515','550','555','600','640','690','745','855'];
+    const base = [0.34, 0.46, 0.63, 0.78, 0.93, 1.00, 0.99, 0.92, 0.86, 0.74, 0.61, 0.44];
+    const bw = sc.width / 12;
+    base.forEach((b, i) => {
+        const bh = b * (140 + (alt / 15));
+        sctx.fillStyle = colors[i];
+        sctx.fillRect(i * bw + 8, sc.height - 28 - bh, bw - 16, bh);
+        sctx.fillStyle = '#5f5f68'; sctx.font = '10px Consolas'; sctx.textAlign = 'center';
+        sctx.fillText(bands[i], i * bw + bw / 2, sc.height - 10);
+    });
+
+    // Altitude chart
+    const ac = document.getElementById('altChart');
+    const actx = ac.getContext('2d');
+    actx.clearRect(0, 0, ac.width, ac.height);
+    if (history.length > 1) {
+        const maxA = Math.max(800, ...history.map(p => p.altM));
+        actx.strokeStyle = '#5fcf9a'; actx.lineWidth = 2;
+        actx.beginPath();
+        history.forEach((p, i) => {
+            const x = 14 + (i / (history.length - 1)) * (ac.width - 28);
+            const y = ac.height - 16 - (p.altM / maxA) * (ac.height - 32);
+            i === 0 ? actx.moveTo(x, y) : actx.lineTo(x, y);
+        });
+        actx.stroke();
+    }
+
+    // Ground Track map
+    const mc = document.getElementById('mapCanvas');
+    const mctx = mc.getContext('2d');
+    mctx.clearRect(0, 0, mc.width, mc.height);
+    mctx.strokeStyle = '#1a1a1d';
+    for (let x = 60; x < mc.width; x += 120) { mctx.beginPath(); mctx.moveTo(x, 0); mctx.lineTo(x, mc.height); mctx.stroke(); }
+    const valid = history.filter(p => p.lat !== 0 && p.lon !== 0);
+    if (valid.length > 0) {
+        mctx.strokeStyle = '#9a9aa2'; mctx.lineWidth = 1.6;
+        mctx.beginPath();
+        valid.forEach((p, i) => {
+            const x = 60 + ((p.lon - 83.8900) * 260000) % (mc.width - 120);
+            const y = mc.height - 25 - ((p.lat - 26.7400) * 260000) % (mc.height - 45);
+            i === 0 ? mctx.moveTo(x, y) : mctx.lineTo(x, y);
+            if (i === 0) { mctx.fillStyle = '#1e78ff'; mctx.fillRect(x - 4, y - 4, 8, 8); }
+            if (i === valid.length - 1) { mctx.fillStyle = '#ff3b30'; mctx.beginPath(); mctx.arc(x, y, 5, 0, Math.PI * 2); mctx.fill(); }
+        });
+        mctx.stroke();
+    }
+}
+
+async function poll() {
+    try {
+        const res = await fetch('/Dashboard/LiveFeed');
+        const data = await res.json();
+        const sim = data.sim;
+        const p = data.latest;
+
+        document.getElementById('btnRun').innerText = sim.isRunning ? 'Stop Sim' : 'Simulator';
+        document.getElementById('btnFault').innerText = sim.forceLowVoltage ? 'Clear Bus Short' : 'Bus Short (9.25V)';
+        document.getElementById('btnDrop').innerText = sim.sensorDropout ? 'Reconnect GNSS' : 'Disconnect GNSS';
+        document.getElementById('topPkt').innerText = data.stats.total;
+        document.getElementById('vApogee').innerText = data.stats.maxAlt.toFixed(1);
+
+        tgtRoll = sim.roll; tgtPitch = sim.pitch; tgtYaw = sim.yaw;
+        document.getElementById('vRoll').innerText = sim.roll.toFixed(1);
+        document.getElementById('vPitch').innerText = sim.pitch.toFixed(1);
+        document.getElementById('vYaw').innerText = sim.yaw.toFixed(1);
+        drawADI(sim.roll, sim.pitch);
+        drawCompass(sim.yaw);
+
+        if (p) {
+            const states = ['BOOT', 'LAUNCH', 'EJECT', 'SEC_EJECT', 'TOUCHDOWN'];
+            document.getElementById('topState').innerText = states[p.flightState] || 'BOOT';
+            const sec = Math.floor(p.timeS);
+            document.getElementById('topMet').innerText =
+                String(Math.floor(sec / 3600)).padStart(2, '0') + ':' +
+                String(Math.floor((sec % 3600) / 60)).padStart(2, '0') + ':' +
+                String(sec % 60).padStart(2, '0');
+
+            document.getElementById('vAlt').innerText = p.altM.toFixed(1);
+            document.getElementById('vPAlt').innerText = p.pressureAltM.toFixed(1);
+            document.getElementById('vRho').innerText = p.airDensity.toFixed(3);
+            document.getElementById('vDew').innerText = p.dewPointC.toFixed(1);
+            document.getElementById('vSpin').innerText = p.spinRate.toFixed(1);
+            document.getElementById('vTemp').innerText = p.tempC.toFixed(1);
+            document.getElementById('vPres').innerText = p.presPa.toFixed(0);
+            document.getElementById('vRssi').innerText = p.rssi.toFixed(0);
+            document.getElementById('vMargin').innerText = '+' + p.linkMarginDb.toFixed(1);
+            document.getElementById('vRange').innerText = p.rangeFromPadM.toFixed(0);
+
+            const vBus = document.getElementById('vBusV');
+            vBus.innerText = p.busV.toFixed(2);
+            vBus.style.color = p.busV < 9.6 ? '#ff3b30' : (p.busV < 10.5 ? '#ffb000' : '#ffffff');
+            document.getElementById('tileBusV').style.borderLeftColor = p.busV < 9.6 ? '#ff3b30' : '#222226';
+            document.getElementById('hPwr').innerText = p.busV < 9.6 ? 'ALARM' : 'OK';
+            document.getElementById('hPwr').className = p.busV < 9.6 ? 'badge-red' : 'badge-ok';
+
+            document.getElementById('vLat').innerText = p.sats === 0 ? '—' : p.lat.toFixed(6) + '° N';
+            document.getElementById('vLon').innerText = p.sats === 0 ? '—' : p.lon.toFixed(6) + '° E';
+            document.getElementById('vSats').innerText = p.sats === 0 ? '—' : p.sats;
+            document.getElementById('hGnss').innerText = p.sats === 0 ? 'LOST' : 'OK';
+            document.getElementById('hGnss').className = p.sats === 0 ? 'badge-red' : 'badge-ok';
+
+            document.getElementById('recDec').innerText = `${p.lat.toFixed(7)}, ${p.lon.toFixed(7)}`;
+            document.getElementById('recRange').innerText = `${p.rangeFromPadM.toFixed(1)} m`;
+            document.getElementById('recSats').innerText = `${p.sats} SV`;
+
+            for (let i = 0; i < 5; i++) {
+                const el = document.getElementById('st' + i);
+                el.className = 'step' + (p.flightState === i ? ' active' : (p.flightState > i ? ' done' : ''));
             }
-        </tbody>
-    </table>
-</div>
+
+            const ma = document.getElementById('masterAlarm');
+            const th = document.getElementById('topHealth');
+            if (p.alarmStatus === 'ALARM') {
+                ma.style.display = 'block';
+                ma.innerText = `MASTER ALARM   ·   BUS_V=${p.busV.toFixed(2)}V   SATS=${p.sats}`;
+                th.innerText = 'ALARM'; th.style.color = '#ff3b30';
+            } else {
+                ma.style.display = 'none';
+                th.innerText = 'NOMINAL'; th.style.color = '#30d158';
+            }
+        }
+
+        drawSpectralAndCharts(data.history || [], p ? p.altM : 0);
+
+        document.getElementById('pktBody').innerHTML = (data.history || []).slice().reverse().map(r => {
+            const cls = r.alarmStatus === 'ALARM' ? 'badge-red' : (r.alarmStatus === 'CAUTION' ? 'badge-warn' : 'badge-ok');
+            return `<tr><td>#${r.pkt}</td><td>${r.timeS.toFixed(1)}s</td><td>${r.flightStateName}</td><td>${r.altM.toFixed(1)}</td><td>${r.presPa.toFixed(0)}</td><td>${r.tempC.toFixed(1)}°C</td><td>${r.busV.toFixed(2)}V</td><td>${r.airDensity.toFixed(3)}</td><td>+${r.linkMarginDb.toFixed(1)}dB</td><td class="${cls}">${r.alarmStatus}</td></tr>`;
+        }).join('');
+
+        document.getElementById('alarmTableBody').innerHTML = (data.alarms || []).map(a =>
+            `<tr><td>${a.occurredUtc.substring(11, 19)}</td><td>${a.parameterName}</td><td class="badge-red">${a.severity}</td><td>${a.measuredValue}</td><td>${a.message}</td></tr>`
+        ).join('');
+
+        document.getElementById('consoleLog').innerText = (data.history || []).slice().reverse().slice(0, 15).map(r =>
+            `── PKT #${String(r.pkt).padStart(5, '0')}   STATE ${r.flightStateName}   ALT=${r.altM.toFixed(1)}m   BUS_V=${r.busV.toFixed(2)}V   RSSI=${r.rssi.toFixed(0)}dBm`
+        ).join('\n');
+    } catch (e) { }
+}
+
+requestAnimationFrame(render3D);
+poll();
+setInterval(poll, 800);
+</script>

@@ -3,56 +3,77 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - VRITRA GCS (.NET)</title>
+    <title>@ViewData["Title"] - VRITRA GCS (.NET 10)</title>
     <style>
-        body { background: #000000; color: #ffffff; font-family: Consolas, monospace; margin: 0; }
-        header { background: #0a0a0a; border-bottom: 1px solid #3a3a3f; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; }
-        nav a { color: #9a9aa2; text-decoration: none; margin-right: 18px; font-size: 14px; }
-        nav a:hover { color: #00d2ff; }
-        main { padding: 20px 24px; }
-        .panel { background: #0a0a0a; border: 1px solid #222226; padding: 16px; margin-bottom: 18px; }
-        .btn { background: #121214; color: #ffffff; border: 1px solid #3a3a3f; padding: 7px 14px; cursor: pointer; font-family: Consolas, monospace; }
-        .btn:hover { border-color: #00d2ff; color: #00d2ff; }
-        .btn-danger { border-color: #ff3b30; color: #ff3b30; }
-        table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        th, td { border-bottom: 1px solid #222226; padding: 8px; text-align: left; }
-        th { color: #9a9aa2; }
+        * { box-sizing: border-box; }
+        body { background: #000000; color: #ffffff; font-family: 'Cascadia Mono', Consolas, monospace; margin: 0; font-size: 12px; }
+        .titlebar { background: #000000; border-bottom: 1px solid #222226; padding: 8px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+        .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+        .chip { background: #0a0a0a; border: 1px solid #222226; border-left: 2px solid #3a3a3f; padding: 4px 10px; }
+        .chip-k { color: #5f5f68; font-size: 10px; margin-right: 6px; letter-spacing: 1px; }
+        .chip-v { color: #ffffff; font-size: 12px; }
+        .toolbar { background: #000000; border-bottom: 1px solid #222226; padding: 7px 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+        .nav-links a { color: #9a9aa2; text-decoration: none; margin-right: 16px; font-size: 12px; }
+        .nav-links a:hover { color: #00d2ff; }
+        .btn { background: transparent; color: #9a9aa2; border: 1px solid #3a3a3f; border-radius: 12px; padding: 4px 13px; cursor: pointer; font-family: inherit; font-size: 11px; text-decoration: none; display: inline-block; }
+        .btn:hover { color: #ffffff; border-color: #00d2ff; }
+        .btn-accent { color: #ffffff; border-color: #5f5f68; }
+        .btn-danger { color: #ff3b30; border-color: #ff3b30; }
+        .panel { background: #0a0a0a; border: 1px solid #222226; padding: 10px; }
+        .panel-title { color: #5f5f68; font-size: 11px; letter-spacing: 1.4px; border-bottom: 1px solid #222226; padding-bottom: 5px; margin-bottom: 8px; text-transform: uppercase; }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th, td { border-bottom: 1px solid #222226; padding: 6px 8px; text-align: left; }
+        th { color: #5f5f68; font-weight: normal; }
         .badge-ok { color: #30d158; }
         .badge-warn { color: #ffb000; }
         .badge-red { color: #ff3b30; font-weight: bold; }
-        .notice { background: #0d3a1c; border: 1px solid #30d158; padding: 10px; margin-bottom: 16px; color: #ffffff; }
-        input, select { background: #121214; color: #ffffff; border: 1px solid #3a3a3f; padding: 6px; font-family: Consolas, monospace; }
+        .notice { background: #0d3a1c; border-bottom: 1px solid #30d158; padding: 6px 16px; color: #ffffff; font-size: 12px; }
+        input, select { background: #121214; color: #ffffff; border: 1px solid #222226; padding: 5px 8px; font-family: inherit; font-size: 12px; }
     </style>
 </head>
 <body>
-    <header>
+    <div class="titlebar">
         <div>
-            <strong>VRITRA GROUND CONTROL STATION</strong>
-            <span style="color:#00d2ff; margin-left:10px;">ASP.NET Core + EF Core</span>
+            <div style="font-size:15px; font-weight:bold; letter-spacing:2px;">VRITRA · GROUND CONTROL STATION</div>
+            <div style="color:#5f5f68; font-size:11px;">2026-INSPACe-CAN-7USAT-025 · Lovely Professional University · .NET 10 C# Port</div>
         </div>
-        <nav>
-            <a asp-controller="Dashboard" asp-action="Index">Flight Dashboard</a>
-            <a asp-controller="Dashboard" asp-action="Commands">Uplink Commands</a>
-            <a asp-controller="Dashboard" asp-action="RadioToolbox">Radio Toolbox</a>
-            <a href="/swagger" target="_blank">Swagger API</a>
+        <div class="chips">
+            <div class="chip" style="border-left-color:#00d2ff;"><span class="chip-k">MODE</span><span class="chip-v" id="topMode" style="color:#00d2ff;">SIM STUDIO</span></div>
+            <div class="chip" style="border-left-color:#ffb000;"><span class="chip-k">LINK</span><span class="chip-v" id="topLink" style="color:#ffb000;">SIMULATOR</span></div>
+            <div class="chip"><span class="chip-k">STATE</span><span class="chip-v" id="topState">BOOT</span></div>
+            <div class="chip"><span class="chip-k">MET</span><span class="chip-v" id="topMet">00:00:00</span></div>
+            <div class="chip"><span class="chip-k">PKT</span><span class="chip-v" id="topPkt">0</span></div>
+            <div class="chip" style="border-left-color:#30d158;"><span class="chip-k">HEALTH</span><span class="chip-v" id="topHealth" style="color:#30d158;">NOMINAL</span></div>
+        </div>
+    </div>
+
+    <div class="toolbar">
+        <div class="nav-links">
+            <a asp-controller="Dashboard" asp-action="Index">Cockpit (6 Views)</a>
+            <a asp-controller="Dashboard" asp-action="Commands">Uplink Commands (CRUD)</a>
+            <a asp-controller="Dashboard" asp-action="RadioToolbox">Radio Toolbox (WPC)</a>
+            <a href="/swagger" target="_blank">Swagger REST API</a>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
             @if (User.Identity?.IsAuthenticated == true)
             {
+                <span style="color:#30d158; margin-right:6px;">Operator: @User.Identity.Name</span>
                 <form asp-controller="Account" asp-action="Logout" method="post" style="display:inline;">
-                    <button type="submit" class="btn">Logout (@User.Identity.Name)</button>
+                    <button type="submit" class="btn">Logout</button>
                 </form>
             }
             else
             {
-                <a asp-controller="Account" asp-action="Login">Operator Login</a>
+                <a asp-controller="Account" asp-action="Login" class="btn btn-accent">Operator Login</a>
             }
-        </nav>
-    </header>
-    <main>
-        @if (TempData["Notice"] != null)
-        {
-            <div class="notice">@TempData["Notice"]</div>
-        }
-        @RenderBody()
-    </main>
+        </div>
+    </div>
+
+    @if (TempData["Notice"] != null)
+    {
+        <div class="notice">@TempData["Notice"]</div>
+    }
+
+    @RenderBody()
 </body>
 </html>
