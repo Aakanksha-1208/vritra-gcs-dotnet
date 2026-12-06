@@ -1,0 +1,54 @@
+@model VritraGcsWeb.Models.UplinkCommand
+@{
+    ViewData["Title"] = "Uplink commands";
+    var history = ViewBag.CommandHistory as List<VritraGcsWeb.Models.UplinkCommand> ?? new();
+}
+
+<div class="panel">
+    <h3 style="margin-top:0;">Dispatch Telecommand (Requires FlightDirector Login)</h3>
+    <form asp-action="SendCommand" method="post" style="display:flex; gap:12px; align-items:end; flex-wrap:wrap;">
+        <div>
+            <label asp-for="CommandCode">Command</label><br />
+            <select asp-for="CommandCode">
+                <option value="CMD_TX_ON">CMD_TX_ON (Enable Telemetry and Arm)</option>
+                <option value="CMD_TX_OFF">CMD_TX_OFF (Silent Mode)</option>
+                <option value="CMD_CALIBRATE">CMD_CALIBRATE (Zero Baro and IMU)</option>
+                <option value="CMD_FAILOVER">CMD_FAILOVER (Switch to 865.25 MHz)</option>
+                <option value="CMD_GYRO_ON">CMD_GYRO_ON (Stabilization Wheel)</option>
+                <option value="CMD_RESET">CMD_RESET (Soft Reset Teensy)</option>
+            </select>
+            <span asp-validation-for="CommandCode" class="badge-red"></span>
+        </div>
+        <div>
+            <label asp-for="Argument">Optional Argument</label><br />
+            <input asp-for="Argument" placeholder="e.g. speed %" />
+        </div>
+        <button type="submit" class="btn">Send Command</button>
+    </form>
+</div>
+
+<div class="panel">
+    <h3 style="margin-top:0;">Command History (EF Core CRUD)</h3>
+    <table>
+        <thead><tr><th>ID</th><th>UTC</th><th>Command</th><th>Argument</th><th>Operator</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+            @foreach (var c in history)
+            {
+                <tr>
+                    <td>@c.Id</td>
+                    <td>@c.SentUtc.ToString("HH:mm:ss")</td>
+                    <td>@c.CommandCode</td>
+                    <td>@(c.Argument ?? "-")</td>
+                    <td>@c.OperatorName</td>
+                    <td class="badge-ok">@c.Status</td>
+                    <td>
+                        <form asp-action="DeleteCommand" method="post" style="display:inline;">
+                            <input type="hidden" name="id" value="@c.Id" />
+                            <button type="submit" class="btn btn-danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

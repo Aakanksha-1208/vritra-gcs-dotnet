@@ -1,0 +1,61 @@
+@model VritraGcsWeb.Models.RadioToolboxViewModel
+@{
+    ViewData["Title"] = "Radio toolbox";
+}
+
+<div class="panel">
+    <h3 style="margin-top:0;">Semtech AN1200.13 Link Budget and WPC India SRD Compliance</h3>
+    <form asp-action="RadioToolbox" method="post" style="display:grid; grid-template-columns: repeat(4, 1fr); gap:12px;">
+        <div><label>Spreading Factor (6-12)</label><br /><input asp-for="SpreadingFactor" /></div>
+        <div>
+            <label>Bandwidth</label><br />
+            <select asp-for="BandwidthHz">
+                <option value="125000">125 kHz (WPC Safe)</option>
+                <option value="250000">250 kHz (Exceeds 200 kHz)</option>
+                <option value="500000">500 kHz</option>
+            </select>
+        </div>
+        <div><label>Payload (bytes)</label><br /><input asp-for="PayloadBytes" /></div>
+        <div><label>Frequency (MHz)</label><br /><input asp-for="FrequencyMhz" step="0.05" /></div>
+        <div><label>TX Power (dBm)</label><br /><input asp-for="TxPowerDbm" step="0.5" /></div>
+        <div><label>CanSat Ant Gain (dBi)</label><br /><input asp-for="TxAntennaGainDbi" step="0.1" /></div>
+        <div><label>Slant Range (m)</label><br /><input asp-for="SlantRangeM" /></div>
+        <div><label>Altitude AGL (m)</label><br /><input asp-for="CanSatAltM" /></div>
+        <div style="grid-column: span 4;">
+            <button type="submit" class="btn">Recalculate Link Budget</button>
+        </div>
+    </form>
+</div>
+
+<div class="panel">
+    <h3 style="margin-top:0;">Computed RF Metrics</h3>
+    <p>
+        Symbol Time: <strong>@Model.SymbolTimeMs ms</strong> |
+        LDRO Required: <strong>@(Model.LdroRequired ? "YES" : "NO")</strong> |
+        Time on Air: <strong>@Model.TimeOnAirMs ms</strong> |
+        Bitrate: <strong>@Model.BitrateBps bps</strong>
+    </p>
+    <p>
+        1 Hz Duty Cycle: <strong class="@(Model.DutyCycleAt1HzPct > 1.0 ? "badge-warn" : "badge-ok")">@Model.DutyCycleAt1HzPct %</strong> |
+        FSPL: <strong>@Model.FsplDb dB</strong> |
+        Predicted RX: <strong>@Model.PredictedRxDbm dBm</strong> |
+        Link Margin: <strong>@Model.LinkMarginDb dB</strong> |
+        Radio Horizon: <strong>@Model.RadioHorizonM m</strong>
+    </p>
+
+    <h4>WPC India Gazette G.S.R. 853(E) Compliance</h4>
+    <table>
+        <thead><tr><th>Check</th><th>Calculated Value</th><th>Verdict</th></tr></thead>
+        <tbody>
+            @foreach (var row in Model.WpcChecks)
+            {
+                string c = row.Verdict == "PASS" ? "badge-ok" : (row.Verdict == "NOTE" ? "badge-warn" : "badge-red");
+                <tr>
+                    <td>@row.CheckName</td>
+                    <td>@row.ValueText</td>
+                    <td class="@c">@row.Verdict</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

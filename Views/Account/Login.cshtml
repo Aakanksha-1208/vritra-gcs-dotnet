@@ -1,0 +1,23 @@
+@{
+    ViewData["Title"] = "Operator login";
+}
+
+<div class="panel" style="max-width:420px; margin:40px auto;">
+    <h3 style="margin-top:0;">VRITRA Flight Director Login</h3>
+    @if (ViewBag.Error != null)
+    {
+        <div class="badge-red" style="margin-bottom:10px;">@ViewBag.Error</div>
+    }
+    <form asp-action="Login" method="post">
+        <input type="hidden" name="returnUrl" value="@ViewData["ReturnUrl"]" />
+        <div style="margin-bottom:12px;">
+            <label>Username</label><br />
+            <input type="text" name="username" value="operator" style="width:95%;" required />
+        </div>
+        <div style="margin-bottom:12px;">
+            <label>Password</label><br />
+            <input type="password" name="password" value="vritra2026" style="width:95%;" required />
+        </div>
+        <button type="submit" class="btn">Sign In</button>
+    </form>
+</div>

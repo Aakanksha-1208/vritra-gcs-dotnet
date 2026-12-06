@@ -1,0 +1,81 @@
+@model List<VritraGcsWeb.Models.TelemetryPacket>
+@{
+    ViewData["Title"] = "Flight dashboard";
+    var alarms = ViewBag.Alarms as List<VritraGcsWeb.Models.AlarmEvent> ?? new();
+}
+
+<div class="panel" style="display:flex; justify-content:space-between; align-items:center;">
+    <div>
+        <div>SESSION: <strong>@ViewData["OperatorSession"]</strong> | TEAM: 2026-INSPACe-CAN-7USAT-025</div>
+        <div style="color:#9a9aa2; margin-top:4px;">
+            Packets: <strong>@ViewBag.TotalPackets</strong> |
+            Apogee: <strong>@ViewBag.MaxAltitude m</strong> |
+            Min Bus V: <strong>@ViewBag.MinBusV V</strong> |
+            Avg RSSI: <strong>@ViewBag.AvgRssi dBm</strong>
+        </div>
+    </div>
+    <div style="display:flex; gap:8px;">
+        <form asp-action="SimulatePacket" method="post">
+            <button type="submit" class="btn">Inject Nominal Packet</button>
+        </form>
+        <form asp-action="SimulatePacket" method="post">
+            <input type="hidden" name="triggerLowVoltage" value="true" />
+            <button type="submit" class="btn btn-danger">Inject Undervoltage (9.25 V)</button>
+        </form>
+        <a asp-action="DownloadCsv" class="btn" style="text-decoration:none;">Download Flight CSV</a>
+    </div>
+</div>
+
+@if (alarms.Any())
+{
+    <div class="panel" style="border-left: 3px solid #ff3b30;">
+        <h3 style="margin-top:0; color:#ff3b30;">Recent Limit Alarms (C# Delegate Events)</h3>
+        <table>
+            <thead><tr><th>UTC</th><th>Parameter</th><th>Severity</th><th>Value</th><th>Message</th></tr></thead>
+            <tbody>
+                @foreach (var a in alarms)
+                {
+                    <tr>
+                        <td>@a.OccurredUtc.ToString("HH:mm:ss")</td>
+                        <td>@a.ParameterName</td>
+                        <td class="@(a.Severity.StartsWith("RED") ? "badge-red" : "badge-warn")">@a.Severity</td>
+                        <td>@a.MeasuredValue</td>
+                        <td>@a.Message</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<div class="panel">
+    <h3 style="margin-top:0;">Live Telemetry Stream (Latest 25 Packets from EF Core)</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>PKT</th><th>TIME (s)</th><th>STATE</th><th>ALT (m)</th>
+                <th>PRES (Pa)</th><th>TEMP (C)</th><th>BUS (V)</th>
+                <th>AIR RHO</th><th>MARGIN (dB)</th><th>RANGE (m)</th><th>STATUS</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var p in Model)
+            {
+                string css = p.AlarmStatus == "ALARM" ? "badge-red" : (p.AlarmStatus == "CAUTION" ? "badge-warn" : "badge-ok");
+                <tr>
+                    <td>#@p.Pkt</td>
+                    <td>@p.TimeS.ToString("F1")</td>
+                    <td>@p.FlightStateName</td>
+                    <td>@p.AltM.ToString("F2")</td>
+                    <td>@p.PresPa.ToString("F0")</td>
+                    <td>@p.TempC.ToString("F2")</td>
+                    <td>@p.BusV.ToString("F2")</td>
+                    <td>@p.AirDensity.ToString("F3")</td>
+                    <td>@p.LinkMarginDb.ToString("F1")</td>
+                    <td>@p.RangeFromPadM.ToString("F1")</td>
+                    <td class="@css">@p.AlarmStatus</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

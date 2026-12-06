@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - VRITRA GCS (.NET)</title>
+    <style>
+        body { background: #000000; color: #ffffff; font-family: Consolas, monospace; margin: 0; }
+        header { background: #0a0a0a; border-bottom: 1px solid #3a3a3f; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; }
+        nav a { color: #9a9aa2; text-decoration: none; margin-right: 18px; font-size: 14px; }
+        nav a:hover { color: #00d2ff; }
+        main { padding: 20px 24px; }
+        .panel { background: #0a0a0a; border: 1px solid #222226; padding: 16px; margin-bottom: 18px; }
+        .btn { background: #121214; color: #ffffff; border: 1px solid #3a3a3f; padding: 7px 14px; cursor: pointer; font-family: Consolas, monospace; }
+        .btn:hover { border-color: #00d2ff; color: #00d2ff; }
+        .btn-danger { border-color: #ff3b30; color: #ff3b30; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { border-bottom: 1px solid #222226; padding: 8px; text-align: left; }
+        th { color: #9a9aa2; }
+        .badge-ok { color: #30d158; }
+        .badge-warn { color: #ffb000; }
+        .badge-red { color: #ff3b30; font-weight: bold; }
+        .notice { background: #0d3a1c; border: 1px solid #30d158; padding: 10px; margin-bottom: 16px; color: #ffffff; }
+        input, select { background: #121214; color: #ffffff; border: 1px solid #3a3a3f; padding: 6px; font-family: Consolas, monospace; }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <strong>VRITRA GROUND CONTROL STATION</strong>
+            <span style="color:#00d2ff; margin-left:10px;">ASP.NET Core + EF Core</span>
+        </div>
+        <nav>
+            <a asp-controller="Dashboard" asp-action="Index">Flight Dashboard</a>
+            <a asp-controller="Dashboard" asp-action="Commands">Uplink Commands</a>
+            <a asp-controller="Dashboard" asp-action="RadioToolbox">Radio Toolbox</a>
+            <a href="/swagger" target="_blank">Swagger API</a>
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <form asp-controller="Account" asp-action="Logout" method="post" style="display:inline;">
+                    <button type="submit" class="btn">Logout (@User.Identity.Name)</button>
+                </form>
+            }
+            else
+            {
+                <a asp-controller="Account" asp-action="Login">Operator Login</a>
+            }
+        </nav>
+    </header>
+    <main>
+        @if (TempData["Notice"] != null)
+        {
+            <div class="notice">@TempData["Notice"]</div>
+        }
+        @RenderBody()
+    </main>
+</body>
+</html>
