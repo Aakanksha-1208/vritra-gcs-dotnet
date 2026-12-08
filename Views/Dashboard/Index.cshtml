@@ -32,12 +32,11 @@
     .sbox label { display: flex; justify-content: space-between; color: #9a9aa2; font-size: 11px; margin-bottom: 3px; }
     .sbox input[type=range] { width: 100%; accent-color: #00d2ff; }
     .alarm-bar { background: #1a0606; border-top: 1px solid #ff3b30; border-bottom: 1px solid #ff3b30; color: #ff3b30; padding: 6px 16px; font-weight: bold; display: none; }
+    .btn-active { border-color: #00d2ff !important; color: #00d2ff !important; background: #001c24 !important; }
 </style>
 
-<!-- Master Alarm Banner -->
 <div id="masterAlarm" class="alarm-bar"></div>
 
-<!-- View Tabs + Simulator Quick Controls -->
 <div class="subbar">
     <div class="view-tabs">
         <button class="vtab active" onclick="switchView('flight', this)">Flight</button>
@@ -47,9 +46,13 @@
         <button class="vtab" onclick="switchView('recovery', this)">Recovery</button>
         <button class="vtab" onclick="switchView('console', this)">Console</button>
     </div>
-    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-        <button class="btn btn-accent" onclick="sendSim('toggleRun')" id="btnRun">Stop Sim</button>
-        <button class="btn" onclick="sendSim('setMode', {manualMode: false})">Auto Profile</button>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        <button class="btn btn-active" onclick="sendSim('setMode', {manualMode: false})" id="btnAutoMode">Run Self Simulation</button>
+        <button class="btn" onclick="sendSim('setMode', {manualMode: true})" id="btnManualMode">Manual Override</button>
+        <button class="btn" onclick="sendSim('setSpeed', {speed: 1})" id="sp1">1x</button>
+        <button class="btn" onclick="sendSim('setSpeed', {speed: 2})" id="sp2">2x</button>
+        <button class="btn" onclick="sendSim('setSpeed', {speed: 5})" id="sp5">5x</button>
+        <button class="btn btn-accent" onclick="sendSim('toggleRun')" id="btnRun">Pause</button>
         <button class="btn btn-danger" onclick="sendSim('toggleFault')" id="btnFault">Bus Short (9.25V)</button>
         <button class="btn" onclick="sendSim('toggleDropout')" id="btnDrop">Disconnect GNSS</button>
         <button class="btn" onclick="sendSim('reset')">Reset</button>
@@ -58,12 +61,8 @@
     </div>
 </div>
 
-<!-- =====================================================================
-     VIEW 1: FLIGHT (Exact 3-Column Layout + Bottom Ground Track)
-     ===================================================================== -->
 <div id="view-flight" class="view-pane active">
     <div class="flight-cols">
-        <!-- Left Column: Subsystem Health + Primary Flight + Power -->
         <div class="stack">
             <div class="panel">
                 <div class="panel-title">Subsystem Health</div>
@@ -98,10 +97,12 @@
             </div>
         </div>
 
-        <!-- Center Column: 3D Attitude Model + Body Axes + Flight Sequence -->
         <div class="stack">
             <div class="panel" style="text-align:center;">
-                <div class="panel-title" style="text-align:left;">Attitude · Live IMU Pose</div>
+                <div class="panel-title" style="text-align:left; display:flex; justify-content:space-between;">
+                    <span>Attitude · Live IMU Pose</span>
+                    <span id="simModeIndicator" style="color:#00d2ff;">AUTONOMOUS FLIGHT PROFILE</span>
+                </div>
                 <canvas id="cansat3d" width="440" height="270" style="width:100%; max-width:440px; background:#000000;"></canvas>
             </div>
 
@@ -129,7 +130,6 @@
             </div>
         </div>
 
-        <!-- Right Column: Flight Instruments + Navigation + Downlink -->
         <div class="stack">
             <div class="panel">
                 <div class="panel-title">Flight Instruments</div>
@@ -165,16 +165,12 @@
         </div>
     </div>
 
-    <!-- Bottom Ground Track -->
     <div class="panel">
         <div class="panel-title">Ground Track · Kushinagar Launch Site</div>
         <canvas id="mapCanvas" width="1200" height="150" style="width:100%; height:150px; background:#050505;"></canvas>
     </div>
 </div>
 
-<!-- =====================================================================
-     VIEW 2: SCIENCE (AS7343 Spectral Bars + Altitude Profile)
-     ===================================================================== -->
 <div id="view-science" class="view-pane">
     <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
         <div class="panel">
@@ -188,9 +184,6 @@
     </div>
 </div>
 
-<!-- =====================================================================
-     VIEW 3: ENGINEERING (Active Limits Table from C# Delegate Events)
-     ===================================================================== -->
 <div id="view-engineering" class="view-pane">
     <div class="panel">
         <div class="panel-title">Active Limits & C# Delegate Alarm Transitions</div>
@@ -201,9 +194,6 @@
     </div>
 </div>
 
-<!-- =====================================================================
-     VIEW 4: ANALYSIS (EF Core Packet History & Statistics)
-     ===================================================================== -->
 <div id="view-analysis" class="view-pane">
     <div class="panel">
         <div class="panel-title">EF Core Telemetry Database (Latest 35 Packets)</div>
@@ -216,9 +206,6 @@
     </div>
 </div>
 
-<!-- =====================================================================
-     VIEW 5: RECOVERY (Coordinate Formats)
-     ===================================================================== -->
 <div id="view-recovery" class="view-pane">
     <div class="panel" style="max-width:640px;">
         <div class="panel-title">Last Known Fix · Recovery Guidance</div>
@@ -229,9 +216,6 @@
     </div>
 </div>
 
-<!-- =====================================================================
-     VIEW 6: CONSOLE (Live Packet Stream)
-     ===================================================================== -->
 <div id="view-console" class="view-pane">
     <div class="panel">
         <div class="panel-title">Packet Stream · Wire Contract Monitor</div>
@@ -239,9 +223,6 @@
     </div>
 </div>
 
-<!-- =====================================================================
-     BOTTOM DRAWER: SIMULATION & STIMULUS BENCH (Interactive Sliders)
-     ===================================================================== -->
 <div class="drawer" id="studioDrawer">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <span style="color:#00d2ff; font-weight:bold; letter-spacing:1.4px;">SIMULATION & STIMULUS BENCH · TELEMETRY CONTROL</span>
@@ -423,7 +404,6 @@ function drawCompass(yaw) {
 }
 
 function drawSpectralAndCharts(history, alt) {
-    // AS7343 12-band wavelength bars
     const sc = document.getElementById('specCanvas');
     const sctx = sc.getContext('2d');
     sctx.clearRect(0, 0, sc.width, sc.height);
@@ -439,7 +419,6 @@ function drawSpectralAndCharts(history, alt) {
         sctx.fillText(bands[i], i * bw + bw / 2, sc.height - 10);
     });
 
-    // Altitude chart
     const ac = document.getElementById('altChart');
     const actx = ac.getContext('2d');
     actx.clearRect(0, 0, ac.width, ac.height);
@@ -455,7 +434,6 @@ function drawSpectralAndCharts(history, alt) {
         actx.stroke();
     }
 
-    // Ground Track map
     const mc = document.getElementById('mapCanvas');
     const mctx = mc.getContext('2d');
     mctx.clearRect(0, 0, mc.width, mc.height);
@@ -479,11 +457,21 @@ function drawSpectralAndCharts(history, alt) {
 async function poll() {
     try {
         const res = await fetch('/Dashboard/LiveFeed');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         const sim = data.sim;
         const p = data.latest;
 
-        document.getElementById('btnRun').innerText = sim.isRunning ? 'Stop Sim' : 'Simulator';
+        document.getElementById('btnRun').innerText = sim.isRunning ? 'Pause' : 'Resume';
+        document.getElementById('btnAutoMode').className = 'btn' + (!sim.manualMode ? ' btn-active' : '');
+        document.getElementById('btnManualMode').className = 'btn' + (sim.manualMode ? ' btn-active' : '');
+        document.getElementById('sp1').className = 'btn' + (sim.speed === 1 ? ' btn-active' : '');
+        document.getElementById('sp2').className = 'btn' + (sim.speed === 2 ? ' btn-active' : '');
+        document.getElementById('sp5').className = 'btn' + (sim.speed === 5 ? ' btn-active' : '');
+        document.getElementById('simModeIndicator').innerText = sim.manualMode
+            ? 'MANUAL SLIDER OVERRIDE'
+            : `SELF SIMULATION ACTIVE (${sim.speed}x SPEED)`;
+
         document.getElementById('btnFault').innerText = sim.forceLowVoltage ? 'Clear Bus Short' : 'Bus Short (9.25V)';
         document.getElementById('btnDrop').innerText = sim.sensorDropout ? 'Reconnect GNSS' : 'Disconnect GNSS';
         document.getElementById('topPkt').innerText = data.stats.total;
@@ -564,9 +552,13 @@ async function poll() {
         document.getElementById('consoleLog').innerText = (data.history || []).slice().reverse().slice(0, 15).map(r =>
             `── PKT #${String(r.pkt).padStart(5, '0')}   STATE ${r.flightStateName}   ALT=${r.altM.toFixed(1)}m   BUS_V=${r.busV.toFixed(2)}V   RSSI=${r.rssi.toFixed(0)}dBm`
         ).join('\n');
-    } catch (e) { }
+    } catch (err) {
+        console.error('LiveFeed error:', err);
+    }
 }
 
+drawADI(0, 0);
+drawCompass(0);
 requestAnimationFrame(render3D);
 poll();
 setInterval(poll, 800);

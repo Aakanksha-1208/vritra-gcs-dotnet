@@ -20,6 +20,9 @@ builder.Services.AddScoped<BasePacketParser, VritraCsvParser>();
 builder.Services.AddSingleton<ITelemetryCsvExporter, TelemetryCsvExporter>();
 builder.Services.AddScoped<TelemetryIngestionService>();
 
+builder.Services.AddSingleton<FlightSimulatorService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<FlightSimulatorService>());
+
 builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession(options =>
 {
@@ -38,7 +41,11 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
-
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<VritraDbContext>();
+    db.Database.Migrate();
+}
 app.UseStaticFiles();
 app.UseRouting();
 app.UseSession();
@@ -52,6 +59,6 @@ app.UseSwaggerUI();
 app.MapControllers();
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Dashboard}/{action=Index}/{id?}");
+    pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.Run();

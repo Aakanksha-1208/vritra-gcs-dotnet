@@ -15,77 +15,126 @@ public class DashboardController : Controller
     private readonly IRadioCalculator _radio;
     private readonly IRepository<UplinkCommand> _cmdRepo;
     private readonly ITelemetryCsvExporter _csv;
+    private readonly FlightSimulatorService _sim;
 
     public DashboardController(
         VritraDbContext db,
         TelemetryIngestionService ingestion,
         IRadioCalculator radio,
         IRepository<UplinkCommand> cmdRepo,
-        ITelemetryCsvExporter csv)
+        ITelemetryCsvExporter csv,
+        FlightSimulatorService sim)
     {
         _db = db;
         _ingestion = ingestion;
         _radio = radio;
         _cmdRepo = cmdRepo;
         _csv = csv;
+        _sim = sim;
     }
 
     public async Task<IActionResult> Index()
     {
         var packets = await _db.TelemetryPackets
             .OrderByDescending(p => p.Id)
-            .Take(25)
+            .Take(30)
             .ToListAsync();
 
-        var alarms = await _db.AlarmEvents
-            .OrderByDescending(a => a.Id)
-            .Take(10)
-            .ToListAsync();
-
-        ViewBag.TotalPackets = await _db.TelemetryPackets.CountAsync();
-        ViewBag.MaxAltitude = packets.Any() ? packets.Max(p => p.AltM) : 0.0;
-        ViewBag.MinBusV = packets.Any() ? packets.Min(p => p.BusV) : 0.0;
-        ViewBag.AvgRssi = packets.Any() ? Math.Round(packets.Average(p => p.Rssi), 1) : 0.0;
-        ViewBag.Alarms = alarms;
         ViewData["OperatorSession"] = HttpContext.Session.GetString("ActiveOperator") ?? "Guest Observer";
-
         return View(packets);
     }
 
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SimulatePacket(bool triggerLowVoltage = false)
+    private static double Safe(double v) => double.IsFinite(v) ? v : 0.0;
+
+    [HttpGet]
+    public async Task<IActionResult> LiveFeed()
     {
-        int nextPkt = (await _db.TelemetryPackets.CountAsync()) + 1;
-        double t = nextPkt * 2.0;
-        double alt = Math.Max(0.0, 750.0 - (nextPkt * 12.5));
-        int state = nextPkt < 3 ? 0 : (nextPkt < 10 ? 1 : (nextPkt < 25 ? 2 : 3));
-        double pres = 101325.0 * Math.Pow(1.0 - 2.25577e-5 * alt, 5.25588);
+        var packets = await _db.TelemetryPackets
+            .OrderByDescending(p => p.Id)
+            .Take(35)
+            .ToListAsync();
 
-        var packet = new TelemetryPacket
+        foreach (var p in packets)
         {
-            TeamId = "2026-INSPACe-CAN-7USAT-025",
-            TimeS = t,
-            Pkt = nextPkt,
-            AltM = Math.Round(alt, 2),
-            PresPa = Math.Round(pres, 1),
-            TempC = Math.Round(24.5 - 0.0065 * alt, 2),
-            BusV = triggerLowVoltage ? 9.25 : Math.Round(12.3 - nextPkt * 0.02, 2),
-            Lat = Math.Round(26.7400 + nextPkt * 0.00015, 7),
-            Lon = Math.Round(83.8900 + nextPkt * 0.00022, 7),
-            GpsAltM = Math.Round(alt + 4.1, 2),
-            Sats = 12,
-            SpinRate = state >= 2 ? 14.5 : 0.5,
-            FlightState = state,
-            HumPct = 51.0,
-            Rssi = Math.Round(-68.0 - alt * 0.02, 1),
-            Snr = 10.2,
-            FreqMhz = 866.50
-        };
+            p.AltM = Safe(p.AltM);
+            p.PresPa = Safe(p.PresPa);
+            p.TempC = Safe(p.TempC);
+            p.BusV = Safe(p.BusV);
+            p.AirDensity = Safe(p.AirDensity);
+            p.PressureAltM = Safe(p.PressureAltM);
+            p.DewPointC = Safe(p.DewPointC);
+            p.LinkMarginDb = Safe(p.LinkMarginDb);
+            p.RangeFromPadM = Safe(p.RangeFromPadM);
+            p.Rssi = Safe(p.Rssi);
+            p.SpinRate = Safe(p.SpinRate);
+            p.Lat = Safe(p.Lat);
+            p.Lon = Safe(p.Lon);
+        }
 
-        await _ingestion.ProcessAndStoreAsync(packet);
-        TempData["Notice"] = $"Packet #{nextPkt} processed and logged (Status: {packet.AlarmStatus}).";
-        return RedirectToAction(nameof(Index));
+        var alarms = await _db.AlarmEvents
+            .OrderByDescending(a => a.Id)
+            .Take(6)
+            .ToListAsync();
+
+        int total = await _db.TelemetryPackets.CountAsync();
+        double maxAlt = packets.Any() ? packets.Max(p => p.AltM) : 0.0;
+        double minBusV = packets.Any() ? packets.Min(p => p.BusV) : 0.0;
+        double avgRssi = packets.Any() ? Math.Round(packets.Average(p => p.Rssi), 1) : 0.0;
+
+        return Json(new
+        {
+            sim = new
+            {
+                isRunning = _sim.IsRunning,
+                manualMode = _sim.ManualMode,
+                speed = _sim.SpeedMultiplier,
+                forceLowVoltage = _sim.ForceLowVoltage,
+                sensorDropout = _sim.SensorDropout,
+                roll = Safe(_sim.RollDeg),
+                pitch = Safe(_sim.PitchDeg),
+                yaw = Safe(_sim.YawDeg),
+                spin = Safe(_sim.SpinDps),
+                alt = Safe(_sim.ManualAltM),
+                busV = Safe(_sim.ManualBusV),
+                state = _sim.ManualState
+            },
+            stats = new { total, maxAlt, minBusV, avgRssi },
+            latest = packets.FirstOrDefault(),
+            history = packets.OrderBy(p => p.Id).ToList(),
+            alarms
+        });
+    }
+
+    [HttpPost]
+    public IActionResult ControlSim([FromBody] SimControlRequest req)
+    {
+        if (req.Action == "toggleRun") _sim.IsRunning = !_sim.IsRunning;
+        else if (req.Action == "toggleFault") _sim.ForceLowVoltage = !_sim.ForceLowVoltage;
+        else if (req.Action == "toggleDropout") _sim.SensorDropout = !_sim.SensorDropout;
+        else if (req.Action == "reset") _sim.Reset();
+        else if (req.Action == "setSpeed" && req.Speed.HasValue)
+        {
+            _sim.SpeedMultiplier = req.Speed.Value;
+            _sim.IsRunning = true;
+        }
+        else if (req.Action == "setMode" && req.ManualMode.HasValue)
+        {
+            _sim.ManualMode = req.ManualMode.Value;
+            _sim.IsRunning = true;
+        }
+        else if (req.Action == "update")
+        {
+            _sim.ManualMode = true;
+            _sim.IsRunning = true;
+            if (req.Roll.HasValue) _sim.RollDeg = req.Roll.Value;
+            if (req.Pitch.HasValue) _sim.PitchDeg = req.Pitch.Value;
+            if (req.Yaw.HasValue) _sim.YawDeg = req.Yaw.Value;
+            if (req.Spin.HasValue) _sim.SpinDps = req.Spin.Value;
+            if (req.Alt.HasValue) _sim.ManualAltM = req.Alt.Value;
+            if (req.BusV.HasValue) _sim.ManualBusV = req.BusV.Value;
+            if (req.State.HasValue) _sim.ManualState = req.State.Value;
+        }
+        return Ok(new { ok = true });
     }
 
     [HttpGet]
@@ -129,8 +178,7 @@ public class DashboardController : Controller
     [HttpGet]
     public IActionResult RadioToolbox()
     {
-        var model = _radio.Compute(new RadioToolboxViewModel());
-        return View(model);
+        return View(_radio.Compute(new RadioToolboxViewModel()));
     }
 
     [HttpPost]
@@ -146,10 +194,23 @@ public class DashboardController : Controller
         string path = _csv.GetCsvFilePath();
         if (!System.IO.File.Exists(path))
         {
-            TempData["Notice"] = "No telemetry CSV logged yet. Simulate or ingest a packet first.";
+            TempData["Notice"] = "No telemetry CSV logged yet.";
             return RedirectToAction(nameof(Index));
         }
-        byte[] bytes = System.IO.File.ReadAllBytes(path);
-        return File(bytes, "text/csv", "Flight_2026-INSPACe-CAN-7USAT-025.csv");
+        return File(System.IO.File.ReadAllBytes(path), "text/csv", "Flight_2026-INSPACe-CAN-7USAT-025.csv");
     }
+}
+
+public class SimControlRequest
+{
+    public string Action { get; set; } = "";
+    public bool? ManualMode { get; set; }
+    public double? Speed { get; set; }
+    public double? Roll { get; set; }
+    public double? Pitch { get; set; }
+    public double? Yaw { get; set; }
+    public double? Spin { get; set; }
+    public double? Alt { get; set; }
+    public double? BusV { get; set; }
+    public int? State { get; set; }
 }
